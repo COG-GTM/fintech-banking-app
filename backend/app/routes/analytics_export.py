@@ -845,6 +845,14 @@ async def export_net_worth_csv(
     writer.writerow(['MONTHLY NET WORTH HISTORY'])
     writer.writerow(['Month', 'Assets', 'Liabilities', 'Net Worth', 'Change', 'Change %'])
 
+    # Read each transaction's fields once, grouped per account (newest first),
+    # instead of rescanning every transaction for every account and month.
+    reversals_by_account = {account.id: [] for account in accounts}
+    for tx in reversed(transactions):
+        reversals = reversals_by_account.get(tx.account_id)
+        if reversals is not None:
+            reversals.append((tx.transaction_date.date(), tx.transaction_type, tx.amount))
+
     current = start_date.replace(day=1)
     previous_net_worth = None
     monthly_records = []
@@ -862,12 +870,12 @@ async def export_net_worth_csv(
             balance = account.balance
 
             # Work backwards from current transactions
-            for tx in reversed(transactions):
-                if tx.account_id == account.id and tx.transaction_date.date() > month_end:
-                    if tx.transaction_type == TransactionType.DEBIT:
-                        balance += tx.amount
-                    elif tx.transaction_type == TransactionType.CREDIT:
-                        balance -= tx.amount
+            for tx_date, tx_type, tx_amount in reversals_by_account[account.id]:
+                if tx_date > month_end:
+                    if tx_type == TransactionType.DEBIT:
+                        balance += tx_amount
+                    elif tx_type == TransactionType.CREDIT:
+                        balance -= tx_amount
 
             # Categorize by account type (investment value folded in above)
             if account.account_type in [AccountType.CHECKING, AccountType.SAVINGS]:
